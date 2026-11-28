@@ -14,7 +14,7 @@ import { AIGatewayClient, type PRAuditInput } from './ai/gateway'
 import { TelegramNotifier } from './notifiers/telegram'
 import { SearchConsoleCollector } from 'collectors/search-console'
 import { PageSpeedCollector } from 'collectors/pagespeed'
-
+import { extractCleanBuildLogs } from 'utils/build-log-extractor'
 const app = Fastify({ logger: true })
 
 const dailyDigest = new DailyDigestUseCase()
@@ -209,13 +209,14 @@ app.post('/analyze/build-failure', async (req, reply) => {
       return reply.status(400).send({ error: 'Campo "logs" é obrigatório.' })
     }
 
+    const cleanLogs = extractCleanBuildLogs(body.logs)
     const triage = await aiGateway.triageBuildFailure({
       application: body.application || 'App',
       environment: body.environment || 'staging',
       commit: body.commit,
       author: body.author,
       branch: body.branch,
-      logs: body.logs,
+      logs: cleanLogs,
     })
     DeploymentsCollector.getInstance().recordDeployment({
       id: String(Date.now()),
@@ -234,7 +235,10 @@ app.post('/analyze/build-failure', async (req, reply) => {
       },
     })
 
-    return reply.status(200).send(triage)
+    return reply.status(200).send({
+      ...triage,
+      cleanLogs: cleanLogs.slice(-1500),
+    })
   } catch (err: unknown) {
     const errorMsg = err instanceof Error ? err.message : String(err)
     return reply.status(500).send({ error: errorMsg })

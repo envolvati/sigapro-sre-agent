@@ -18,6 +18,7 @@
       "config/*": ["./src/config/*"],
       "notifiers/*": ["./src/notifiers/*"],
       "usecases/*": ["./src/usecases/*"],
+      "utils/*": ["./src/utils/*"],
       "@/*": ["./src/*"]
     }
   },
