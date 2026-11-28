@@ -5,6 +5,7 @@ import type { CompactTrace } from 'collectors/tempo'
 import type { MonitoredAppReport } from 'collectors/apps'
 import type { MetricsSummary } from 'collectors/prometheus'
 import type { DeploymentEvent, RecentDeploymentsReport } from 'collectors/deployments'
+import { extractCleanBuildLogs } from 'utils/build-log-extractor'
 
 export interface DailyDigestExtras {
   logs24h?: DailyLogsSummary
@@ -208,12 +209,13 @@ Diretrizes Obrigatórias (Anti-Alucinação):
     author?: string
     logs: string
   }): Promise<BuildTriageAnalysis> {
+    const cleanLogs = extractCleanBuildLogs(params.logs)
     const prompt = `Você é um SRE Staff Engineer especialista em diagnóstico de pipelines CI/CD e compilações de software (Docker, Node.js, NestJS, Next.js, Go, pnpm).
 O build de deploy falhou na aplicação "${params.application}" (${params.environment}) no commit "${params.commit ?? 'desconhecido'}" por "${params.author ?? 'desconhecido'}".
 
 Logs do build:
 """
-${params.logs.slice(-3500)}
+${cleanLogs.slice(-3500)}
 """
 
 Analise os logs e produza uma triagem técnica e cirúrgica em formato JSON estrito:
@@ -251,7 +253,7 @@ Diretrizes:
         culpritFiles: Array.isArray(parsed.culpritFiles) ? parsed.culpritFiles : [],
         harnessPrompt:
           parsed.harnessPrompt ||
-          `Investigue e corrija o erro de build no commit ${params.commit ?? 'recente'}: ${params.logs.slice(-300)}`,
+          `Investigue e corrija o erro de build no commit ${params.commit ?? 'recente'}:\n${cleanLogs.slice(-400)}`,
       }
     } catch (err: unknown) {
       console.error('[AIGatewayClient] Error in triageBuildFailure:', err)
@@ -259,7 +261,7 @@ Diretrizes:
         summary: 'Falha na compilação do build',
         rootCause: 'Não foi possível analisar os logs via AI Gateway.',
         culpritFiles: [],
-        harnessPrompt: `O deploy da aplicação ${params.application} falhou com o seguinte erro:\n${params.logs.slice(-500)}`,
+        harnessPrompt: `O deploy da aplicação ${params.application} falhou com o seguinte erro:\n${cleanLogs.slice(-600)}`,
       }
     }
   }

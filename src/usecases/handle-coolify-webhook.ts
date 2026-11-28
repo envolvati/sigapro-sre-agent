@@ -2,6 +2,7 @@ import { env } from 'config/env'
 import { AIGatewayClient } from 'ai/gateway'
 import { TelegramNotifier } from 'notifiers/telegram'
 import { DeploymentsCollector, type DeploymentEvent } from 'collectors/deployments'
+import { extractCleanBuildLogs } from 'utils/build-log-extractor'
 
 export interface CoolifyWebhookPayload {
   event: string
@@ -47,12 +48,14 @@ export class HandleCoolifyWebhookUseCase {
         rawLogs = await this.fetchCoolifyDeploymentLogs(dto.deployment_uuid)
       }
 
+      const cleanLogs = extractCleanBuildLogs(rawLogs || dto.message || '')
+
       const triage = await this.ai.triageBuildFailure({
         application: appName,
         environment: envName,
         commit,
         author,
-        logs: rawLogs || dto.message || 'Nenhum log detalhado disponível.',
+        logs: cleanLogs || 'Nenhum log detalhado disponível.',
       })
 
       const event: DeploymentEvent = {
@@ -77,8 +80,16 @@ export class HandleCoolifyWebhookUseCase {
       text += `📦 *Aplicação:* \`${appName}\` (${envName})\n`
       if (author) text += `👤 *Autor:* ${author}\n`
       if (commit) text += `🔖 *Commit:* \`${commit}\`\n`
-      if (dto.deployment_url)
+      if (dto.commit_message) {
+        text += `\n📝 *Mensagem:* \`${dto.commit_message.trim()}\`\n`
+      }
+      if (dto.deployment_url) {
         text += `🛠️ *Deploy no Coolify:* [Ver detalhes](${dto.deployment_url})\n`
+      }
+
+      if (cleanLogs) {
+        text += `\n⚠️ *Logs Relevantes do Build:*\n\`\`\`log\n${cleanLogs.slice(-1200)}\n\`\`\`\n`
+      }
 
       text += `\n🔍 *Diagnóstico da IA:*\n`
       text += `• *Problema:* ${triage.summary}\n`
