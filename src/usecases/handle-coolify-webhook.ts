@@ -57,9 +57,17 @@ export class HandleCoolifyWebhookUseCase {
       }
     }
 
-    const isSuccess = dto.event === 'deployment_success' || dto.success === true
+    if (dto.event === 'test') {
+      await this.telegram.sendMessage(
+        `✅ *[COOLIFY WEBHOOK] Teste de Conexão Recebido!*\n\nO *SigaPro SRE Agent* está conectado via rede interna Docker (\`http://sre-agent:3030/webhooks/coolify\`) e pronto para monitorar deploys e falhas de build.`,
+        { threadId: env.TELEGRAM_RELEASES_THREAD_ID },
+      )
+      return { success: true, message: 'Test notification received and sent to Telegram' }
+    }
+
+    const isSuccess = dto.event === 'deployment_success'
     const isFailure =
-      dto.event === 'deployment_failed' || (dto.success === false && dto.event.includes('fail'))
+      dto.event === 'deployment_failed' || (dto.success === false && dto.event?.includes('fail'))
     const appName = dto.application_name || 'Aplicação'
     const envName = dto.environment || 'production'
     const commit = dto.commit ? dto.commit.slice(0, 7) : undefined
