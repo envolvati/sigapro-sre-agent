@@ -74,9 +74,9 @@ flowchart LR
 | **`TELEGRAM_CHAT_ID`** | Sim | `-1000000000000` | ID do grupo/canal do Telegram. |
 | **`TELEGRAM_THREAD_ID`** | Opcional | `14141` | ID do Tópico operacional no Telegram (se aplicável). |
 | **`TELEGRAM_RELEASES_THREAD_ID`** | Não | `284` | ID do Tópico de Releases no Telegram para notificações de deploy/PR. |
-| **`COOLIFY_API_URL`** | Não | `https://infra.sigapro.com/api/v1` | URL base da API REST do Coolify. |
+| **`COOLIFY_API_URL`** | Não | `https://infra-company.com/api/v1` | URL base da API REST do Coolify. |
 | **`COOLIFY_API_TOKEN`** | Opcional | `3|coolify_token...` | Token Bearer do Coolify para histórico 24h e busca de logs de deploy. |
-| **`COOLIFY_WEBHOOK_TOKEN`** | Opcional | `0.5ql7og14xps` | Token de segurança para validar chamadas ao webhook do Coolify via `?token=...`, header ou Bearer. |
+| **`COOLIFY_WEBHOOK_TOKEN`** | Opcional | `0.afsenxcosluq` | Token de segurança para validar chamadas ao webhook do Coolify via `?token=...`, header ou Bearer. |
 | **`GITHUB_TOKEN`** | Opcional | `ghp_...` | Personal Access Token do GitHub para PR Gatekeeper e comentários de Preview. |
 | **`GITHUB_WEBHOOK_SECRET`** | Opcional | `segredo_hmac` | Segredo para validar assinatura HMAC SHA-256 do webhook do GitHub. |
 | **`GOOGLE_APPLICATION_CREDENTIALS`** | Opcional | *(ver abaixo)* | Credenciais da Service Account do Google Cloud para Google Search Console. |
