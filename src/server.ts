@@ -1,3 +1,4 @@
+import crypto from 'node:crypto'
 import Fastify from 'fastify'
 import { env } from 'config/env'
 import { checkMonitorsHealth } from 'collectors/probe'
@@ -182,6 +183,35 @@ app.post('/analyze/trace/:traceId', async (req, reply) => {
 // Webhook de CI/CD para eventos de deploy do Coolify
 app.post('/webhooks/coolify', async (req, reply) => {
   try {
+    // Validação de token de segurança se COOLIFY_WEBHOOK_TOKEN estiver configurado
+    if (env.COOLIFY_WEBHOOK_TOKEN) {
+      const query = (req.query as Record<string, string | undefined>) || {}
+      const queryToken = query.token
+      const headerToken = req.headers['x-coolify-token'] as string | undefined
+      const authHeader = req.headers['authorization'] as string | undefined
+      const bearerToken = authHeader?.toLowerCase().startsWith('bearer ')
+        ? authHeader.slice(7).trim()
+        : authHeader
+
+      const receivedToken = queryToken || headerToken || bearerToken
+
+      if (!receivedToken) {
+        app.log.warn('[Coolify Webhook] Requisição rejeitada: token ausente')
+        return reply.status(401).send({ error: 'Unauthorized: missing webhook token' })
+      }
+
+      const expectedBuf = Buffer.from(env.COOLIFY_WEBHOOK_TOKEN, 'utf-8')
+      const receivedBuf = Buffer.from(receivedToken, 'utf-8')
+
+      if (
+        expectedBuf.length !== receivedBuf.length ||
+        !crypto.timingSafeEqual(expectedBuf, receivedBuf)
+      ) {
+        app.log.warn('[Coolify Webhook] Requisição rejeitada: token inválido')
+        return reply.status(401).send({ error: 'Unauthorized: invalid webhook token' })
+      }
+    }
+
     const body = req.body as CoolifyWebhookPayload
     app.log.info({ event: body?.event, app: body?.application_name }, '[Coolify Webhook] Recebido')
     const result = await coolifyWebhook.execute(body)

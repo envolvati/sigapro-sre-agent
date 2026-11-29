@@ -32,6 +32,7 @@ const envSchema = z.object({
   // Coolify Integration
   COOLIFY_API_URL: z.string().default('https://infra.sigapro.com/api/v1'),
   COOLIFY_API_TOKEN: z.string().optional(),
+  COOLIFY_WEBHOOK_TOKEN: z.string().optional(),
 
   // GitHub Integration (PR Gatekeeper)
   GITHUB_TOKEN: z.string().optional(),
@@ -65,6 +66,7 @@ export const env = envSchema.parse({
   TELEGRAM_RELEASES_THREAD_ID: process.env.TELEGRAM_RELEASES_THREAD_ID || '284',
   COOLIFY_API_URL: process.env.COOLIFY_API_URL || 'https://infra.sigapro.com/api/v1',
   COOLIFY_API_TOKEN: process.env.COOLIFY_API_TOKEN,
+  COOLIFY_WEBHOOK_TOKEN: process.env.COOLIFY_WEBHOOK_TOKEN,
   GITHUB_TOKEN: process.env.GITHUB_TOKEN,
   GITHUB_WEBHOOK_SECRET: process.env.GITHUB_WEBHOOK_SECRET,
   GOOGLE_APPLICATION_CREDENTIALS: process.env.GOOGLE_APPLICATION_CREDENTIALS,

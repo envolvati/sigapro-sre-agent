@@ -32,9 +32,42 @@ export class HandleCoolifyWebhookUseCase {
   ) {}
 
   async execute(dto: CoolifyWebhookPayload): Promise<{ success: boolean; message: string }> {
-    const isSuccess = dto.event === 'deployment_success' || dto.success === true
+    // Busca detalhes completos na API do Coolify caso deployment_uuid esteja presente
+    let durationStr: string | null = null
+    if (dto.deployment_uuid && env.COOLIFY_API_TOKEN) {
+      const details = await this.fetchCoolifyDeploymentDetails(dto.deployment_uuid)
+      if (details) {
+        if (!dto.commit && details.commit) dto.commit = details.commit
+        if (!dto.commit_message && details.commit_message)
+          dto.commit_message = details.commit_message
+        if (!dto.commit_author && details.commit_author) dto.commit_author = details.commit_author
+        if (!dto.deployment_url && details.deployment_url)
+          dto.deployment_url = details.deployment_url
+        if (!dto.application_name && details.application_name)
+          dto.application_name = details.application_name
+        if (!dto.logs && details.logs) dto.logs = details.logs
+        if (details.created_at && details.finished_at) {
+          const diffMs =
+            new Date(details.finished_at).getTime() - new Date(details.created_at).getTime()
+          if (diffMs > 0) {
+            const secs = Math.round(diffMs / 1000)
+            durationStr = secs >= 60 ? `${Math.floor(secs / 60)}m ${secs % 60}s` : `${secs}s`
+          }
+        }
+      }
+    }
+
+    if (dto.event === 'test') {
+      await this.telegram.sendMessage(
+        `✅ *[COOLIFY WEBHOOK] Teste de Conexão Recebido!*\n\nO *SigaPro SRE Agent* está conectado via rede interna Docker (\`http://sre-agent:3030/webhooks/coolify\`) e pronto para monitorar deploys e falhas de build.`,
+        { threadId: env.TELEGRAM_RELEASES_THREAD_ID },
+      )
+      return { success: true, message: 'Test notification received and sent to Telegram' }
+    }
+
+    const isSuccess = dto.event === 'deployment_success'
     const isFailure =
-      dto.event === 'deployment_failed' || (dto.success === false && dto.event.includes('fail'))
+      dto.event === 'deployment_failed' || (dto.success === false && dto.event?.includes('fail'))
     const appName = dto.application_name || 'Aplicação'
     const envName = dto.environment || 'production'
     const commit = dto.commit ? dto.commit.slice(0, 7) : undefined
@@ -42,11 +75,7 @@ export class HandleCoolifyWebhookUseCase {
 
     if (isFailure) {
       console.log(`[CoolifyWebhook] Processing build failure for ${appName} (${envName})...`)
-      let rawLogs = dto.logs || ''
-
-      if (!rawLogs && dto.deployment_uuid && env.COOLIFY_API_TOKEN) {
-        rawLogs = await this.fetchCoolifyDeploymentLogs(dto.deployment_uuid)
-      }
+      const rawLogs = dto.logs || ''
 
       const cleanLogs = extractCleanBuildLogs(rawLogs || dto.message || '')
 
@@ -79,6 +108,7 @@ export class HandleCoolifyWebhookUseCase {
       let text = `🔴 *[RELEASE] Falha no Deploy / Build*\n\n`
       text += `📦 *Aplicação:* \`${appName}\` (${envName})\n`
       if (author) text += `👤 *Autor:* ${author}\n`
+      if (durationStr) text += `⏱️ *Duração:* ${durationStr}\n`
       if (commit) text += `🔖 *Commit:* \`${commit}\`\n`
       if (dto.commit_message) {
         text += `\n📝 *Mensagem:* \`${dto.commit_message.trim()}\`\n`
@@ -129,6 +159,7 @@ export class HandleCoolifyWebhookUseCase {
       let text = `🚀 *[RELEASE] Deploy Concluído com Sucesso!*\n\n`
       text += `📦 *Aplicação:* \`${appName}\` (${envName})\n`
       if (author) text += `👤 *Autor:* ${author}\n`
+      if (durationStr) text += `⏱️ *Duração:* ${durationStr}\n`
       if (commit) text += `🔖 *Commit:* \`${commit}\`\n`
       if (dto.commit_message) {
         text += `\n📝 *Mensagem:* \`${dto.commit_message.trim()}\`\n`
@@ -162,7 +193,16 @@ export class HandleCoolifyWebhookUseCase {
     return 'wjunior'
   }
 
-  private async fetchCoolifyDeploymentLogs(deploymentUuid: string): Promise<string> {
+  private async fetchCoolifyDeploymentDetails(deploymentUuid: string): Promise<{
+    logs?: string
+    commit?: string
+    commit_message?: string
+    commit_author?: string
+    created_at?: string
+    finished_at?: string
+    deployment_url?: string
+    application_name?: string
+  } | null> {
     try {
       const url = `${env.COOLIFY_API_URL.replace(/\/$/, '')}/deployments/${deploymentUuid}`
       const res = await fetch(url, {
@@ -171,11 +211,19 @@ export class HandleCoolifyWebhookUseCase {
           Accept: 'application/json',
         },
       })
-      if (!res.ok) return ''
-      const data = (await res.json()) as { logs?: string }
-      return data.logs ?? ''
+      if (!res.ok) return null
+      return (await res.json()) as {
+        logs?: string
+        commit?: string
+        commit_message?: string
+        commit_author?: string
+        created_at?: string
+        finished_at?: string
+        deployment_url?: string
+        application_name?: string
+      }
     } catch {
-      return ''
+      return null
     }
   }
 
