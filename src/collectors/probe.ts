@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises'
 import { env } from 'config/env'
 
 export interface ServiceHealth {
@@ -23,22 +24,30 @@ async function pingUrl(url: string, headers: Record<string, string> = {}): Promi
   try {
     const controller = new AbortController()
     const timeout = setTimeout(() => controller.abort(), 8000)
-
-    const res = await fetch(url, {
+    let res = await fetch(url, {
       signal: controller.signal,
       headers,
-    })
+    }).catch(() => null)
+
+    // Se retornou 503 temporário (ex: warmup do ingester do Loki durante deploy), aguarda 2.5s e re-testa
+    if (res && res.status === 503) {
+      await sleep(2500)
+      res = await fetch(url, {
+        signal: controller.signal,
+        headers,
+      }).catch(() => null)
+    }
+
     clearTimeout(timeout)
     const latencyMs = Date.now() - start
-
-    if (res.ok || res.status === 200 || res.status === 204) {
+    if (res && (res.ok || res.status === 200 || res.status === 204)) {
       return { status: 'UP', url, latencyMs }
     }
     return {
       status: 'DOWN',
       url,
       latencyMs,
-      error: `HTTP ${res.status}: ${res.statusText}`,
+      error: res ? `HTTP ${res.status}: ${res.statusText}` : 'Connection refused / unreachable',
     }
   } catch (err: unknown) {
     const latencyMs = Date.now() - start
