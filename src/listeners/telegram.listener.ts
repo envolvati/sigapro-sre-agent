@@ -19,6 +19,7 @@ import {
 import { AuditPullRequestUseCase } from 'usecases/audit-pull-request'
 import { SearchConsoleCollector } from 'collectors/search-console'
 import { PageSpeedCollector } from 'collectors/pagespeed'
+import { SecurityCollector } from 'collectors/security'
 
 interface TelegramUpdate {
   update_id: number
@@ -52,6 +53,7 @@ export class TelegramListener {
   private readonly auditPR = new AuditPullRequestUseCase()
   private readonly searchConsole = SearchConsoleCollector.getInstance()
   private readonly pageSpeed = PageSpeedCollector.getInstance()
+  private readonly security = new SecurityCollector()
 
   async start() {
     this.isRunning = true
@@ -207,6 +209,7 @@ export class TelegramListener {
    ↳ _Ex:_ \`/pr api 117\` ou \`/pr front 240\`
 🖥️ *Infraestrutura do Servidor*
 • \`/server\` (ou \`/host\`) — Diagnóstico do servidor em tempo real (CPU, Load, RAM, Disco e Top aplicações que mais consom memória).
+• \`/security\` (ou \`/sec\`) — Auditoria de segurança e invasão: logins SSH, tentativas bloqueadas, comandos sudo e varredura de processos maliciosos/mineradores.
 🧠 *Diagnóstico com Inteligência Artificial*
 • \`/snapshot <sua pergunta>\` (ou \`/sre\`) — Cruza métricas do Prometheus, logs do Loki e status dos apps com o OmniRoute AI Gateway para responder qualquer dúvida técnica em linguagem natural.
    ↳ _Ex:_ \`/snapshot a api caiu?\` ou \`/snapshot o checkout tá lento?\`
@@ -498,6 +501,56 @@ export class TelegramListener {
           for (const c of serverStats.containers.slice(0, 7)) {
             const memText = c.memoryGB >= 1 ? `${c.memoryGB} GB` : `${c.memoryMB} MB`
             msgText += `  • \`${c.name}\`: *${memText}*\n`
+          }
+        }
+
+        return this.reply(chatId, msgText, msg.message_id, threadId)
+      }
+
+      if (cmd === '/security' || cmd === '/sec' || cmd === '/audit-security') {
+        const secReport = await this.security.getSecurityReport()
+
+        const levelIcon = secReport.threatLevel === 'CRITICAL' ? '🚨' : secReport.threatLevel === 'WARNING' ? '⚠️' : '🟢'
+        let msgText = `${levelIcon} *Relatório de Segurança & SecOps Host*\n\n`
+        msgText += `• *Nível de Ameaça:* *${secReport.threatLevel}*\n`
+        msgText += `• *Containers Varridos:* \`${secReport.containers.scannedCount}\`\n\n`
+
+        // 1. Mineração e Supply Chain
+        if (secReport.containers.threatsFound.length > 0) {
+          msgText += `🚨 *Processos Maliciosos Detectados:*\n`
+          for (const t of secReport.containers.threatsFound) {
+            msgText += `  • \`${t.containerName}\` (PID ${t.pid}): *${t.threatType}*\n    ↳ _${t.suspiciousProcess}_\n`
+          }
+          msgText += `\n`
+        } else {
+          msgText += `⛏️ *Mineração & Supply Chain:* Nenhum processo malicioso detectado nos containers.\n\n`
+        }
+
+        // 2. Logins SSH
+        msgText += `🔑 *Acessos SSH Recentes:*\n`
+        if (secReport.ssh.acceptedLogins.length > 0) {
+          for (const l of secReport.ssh.acceptedLogins.slice(-4)) {
+            const knownIcon = l.isKnown ? '🟢' : '⚠️'
+            const methodTag = l.authMethod === 'password' ? '*(SENHA)*' : '(chave)'
+            msgText += `  ${knownIcon} \`${l.user}\` via \`${l.ip}\` ${methodTag} às \`${l.timestamp}\`\n`
+          }
+        } else {
+          msgText += `  • Nenhum login recente registrado no log.\n`
+        }
+
+        // 3. Brute Force
+        if (secReport.ssh.topBruteForceAttackers.length > 0) {
+          msgText += `\n🚫 *Scanners & Tentativas Rejeitadas:* (${secReport.ssh.totalFailedAttempts} no buffer)\n`
+          for (const att of secReport.ssh.topBruteForceAttackers.slice(0, 3)) {
+            msgText += `  • IP \`${att.ip}\`: *${att.attempts}* tentativas (Alvos: \`${att.targetUsers.join(', ')}\`)\n`
+          }
+        }
+
+        // 4. Sudo Commands
+        if (secReport.sudo.recentCommands.length > 0) {
+          msgText += `\n🛡️ *Comandos Sudo Recentes:*\n`
+          for (const s of secReport.sudo.recentCommands.slice(-3)) {
+            msgText += `  • \`${s.user}\`: \`${s.command}\`\n`
           }
         }
 

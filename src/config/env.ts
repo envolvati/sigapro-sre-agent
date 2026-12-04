@@ -42,6 +42,11 @@ const envSchema = z.object({
   GOOGLE_APPLICATION_CREDENTIALS: z.string().optional(),
   GOOGLE_API_KEY: z.string().optional(),
   PAGESPEED_API_KEY: z.string().optional(),
+
+  // Security & Threat Detection
+  SSH_KNOWN_FINGERPRINTS: z.string().default(''),
+  SSH_ALERT_ON_KNOWN_KEYS: z.coerce.boolean().default(false),
+  HOST_LOG_PATH: z.string().default('/var/log/host'),
 })
 
 export type Env = z.infer<typeof envSchema>
@@ -72,4 +77,7 @@ export const env = envSchema.parse({
   GOOGLE_APPLICATION_CREDENTIALS: process.env.GOOGLE_APPLICATION_CREDENTIALS,
   GOOGLE_API_KEY: process.env.GOOGLE_API_KEY,
   PAGESPEED_API_KEY: process.env.PAGESPEED_API_KEY || process.env.GOOGLE_API_KEY,
+  SSH_KNOWN_FINGERPRINTS: process.env.SSH_KNOWN_FINGERPRINTS || '',
+  SSH_ALERT_ON_KNOWN_KEYS: process.env.SSH_ALERT_ON_KNOWN_KEYS === 'true',
+  HOST_LOG_PATH: process.env.HOST_LOG_PATH || '/var/log/host',
 })

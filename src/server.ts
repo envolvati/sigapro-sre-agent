@@ -17,6 +17,7 @@ import { SearchConsoleCollector } from 'collectors/search-console'
 import { PageSpeedCollector } from 'collectors/pagespeed'
 import { extractCleanBuildLogs } from 'utils/build-log-extractor'
 import { HostHealthWatcher } from './watchers/host-health.watcher'
+import { SecurityWatcher } from './watchers/security.watcher'
 const app = Fastify({ logger: true })
 
 const dailyDigest = new DailyDigestUseCase()
@@ -29,6 +30,7 @@ const telegramNotifier = new TelegramNotifier()
 const searchConsole = SearchConsoleCollector.getInstance()
 const pageSpeed = PageSpeedCollector.getInstance()
 const hostHealthWatcher = new HostHealthWatcher()
+const securityWatcher = new SecurityWatcher()
 // Healthcheck com probe ativo em todos os monitores
 app.get('/health', async (_req, reply) => {
   const report = await checkMonitorsHealth()
@@ -407,6 +409,9 @@ const start = async () => {
 
     // Inicia o monitoramento proativo de RAM, Disco e Inodes a cada 60s
     hostHealthWatcher.start()
+
+    // Inicia o monitoramento proativo de Segurança (SSH, Root, Supply Chain & Mineradores)
+    securityWatcher.start()
 
     // Executa o probe inicial de conectividade aos monitores
     console.log('\n🔍 [Boot] Checando conectividade com a stack de observabilidade...')
