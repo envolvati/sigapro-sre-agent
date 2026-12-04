@@ -24,6 +24,12 @@ export interface HostMetrics {
     freeGB: number
     usedPercent: number
   }
+  inodes: {
+    total: number
+    used: number
+    free: number
+    usedPercent: number
+  }
   containers: ContainerMemoryStat[]
 }
 
@@ -120,8 +126,9 @@ export class ServerCollector {
     const cpus = os.cpus()
     const [load1, load5, load15] = os.loadavg()
 
-    // 3. Disco
+    // 3. Disco & Inodes
     let disk = { totalGB: 0, usedGB: 0, freeGB: 0, usedPercent: 0 }
+    let inodes = { total: 0, used: 0, free: 0, usedPercent: 0 }
     try {
       const stat = fs.statfsSync('/')
       const dTotalGB = Math.round(((stat.blocks * stat.bsize) / 1024 / 1024 / 1024) * 10) / 10
@@ -134,10 +141,22 @@ export class ServerCollector {
         freeGB: dFreeGB,
         usedPercent: dUsedPercent,
       }
+
+      if (stat.files && stat.files > 0) {
+        const totalInodes = stat.files
+        const freeInodes = stat.ffree
+        const usedInodes = totalInodes - freeInodes
+        const inodePercent = Math.round((usedInodes / totalInodes) * 100)
+        inodes = {
+          total: totalInodes,
+          used: usedInodes,
+          free: freeInodes,
+          usedPercent: inodePercent,
+        }
+      }
     } catch {
       // statfs indisponível
     }
-
     // 4. Containers
     const containers = await this.getContainersMemory()
 
@@ -155,6 +174,7 @@ export class ServerCollector {
         usedPercent,
       },
       disk,
+      inodes,
       containers,
     }
   }

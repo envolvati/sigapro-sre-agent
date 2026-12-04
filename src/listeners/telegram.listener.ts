@@ -486,6 +486,13 @@ export class TelegramListener {
         msgText += `  • Usado: \`${serverStats.disk.usedGB} GB\` / \`${serverStats.disk.totalGB} GB\`\n`
         msgText += `  • Livre: \`${serverStats.disk.freeGB} GB\`\n`
 
+        if (serverStats.inodes.total > 0) {
+          const inodeIcon = serverStats.inodes.usedPercent > 80 ? '⚠️' : '🗂️'
+          msgText += `${inodeIcon} *Inodes do Sistema:* ${serverStats.inodes.usedPercent}% em uso\n`
+          msgText += `  • Usados: \`${serverStats.inodes.used.toLocaleString()}\` / \`${serverStats.inodes.total.toLocaleString()}\`\n`
+          msgText += `  • Livres: \`${serverStats.inodes.free.toLocaleString()}\`\n`
+        }
+
         if (serverStats.containers.length > 0) {
           msgText += `\n📦 *Top Aplicações Consumindo RAM:*\n`
           for (const c of serverStats.containers.slice(0, 7)) {
