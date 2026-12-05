@@ -58,11 +58,12 @@ app.post('/webhooks/grafana', async (req, reply) => {
     return reply.status(200).send({ status: 'ignored_ok' })
   }
 
-  // Suprime alertas transitórios de DatasourceError gerados durante deploys se os monitores já estão UP
+  // Suprime alertas transitórios de DatasourceError gerados durante deploys se os monitores voltarem UP
   if (title.includes('DatasourceError') || title.includes('DatasourceNoData')) {
+    await new Promise((r) => setTimeout(r, 5000))
     const health = await checkMonitorsHealth()
     if (health.status === 'UP') {
-      app.log.info({ title }, '[Grafana Webhook] Alerta transitório de Datasource suprimido (serviços UP).')
+      app.log.info({ title }, '[Grafana Webhook] Alerta transitório de Datasource suprimido (serviços recuperados após deploy).')
       return reply.status(200).send({ status: 'suppressed_transient_datasource_error' })
     }
   }
