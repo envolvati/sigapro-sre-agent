@@ -57,21 +57,50 @@ export class AuditPullRequestUseCase {
     body: string,
   ): Promise<boolean> {
     try {
-      const url = `https://api.github.com/repos/${repo}/issues/${pullNumber}/comments`
-      const res = await fetch(url, {
+      const headers = {
+        Authorization: `Bearer ${env.GITHUB_TOKEN}`,
+        Accept: 'application/vnd.github+json',
+        'Content-Type': 'application/json',
+        'User-Agent': 'sigapro-sre-agent-gatekeeper',
+      }
+
+      // 1. Busca comentários existentes para atualizar ao invés de duplicar
+      const listUrl = `https://api.github.com/repos/${repo}/issues/${pullNumber}/comments`
+      const listRes = await fetch(listUrl, { headers })
+
+      if (listRes.ok) {
+        const comments = (await listRes.json()) as Array<{ id: number; body?: string }>
+        const existing = comments.find(
+          c => typeof c.body === 'string' && c.body.includes('🤖 **SigaPro PR Gatekeeper**'),
+        )
+
+        if (existing) {
+          const updateUrl = `https://api.github.com/repos/${repo}/issues/comments/${existing.id}`
+          const updateRes = await fetch(updateUrl, {
+            method: 'PATCH',
+            headers,
+            body: JSON.stringify({ body }),
+          })
+
+          if (updateRes.ok) {
+            console.log(
+              `[PRAudit] Comentário anterior #${existing.id} atualizado com sucesso no PR #${pullNumber} em ${repo}`,
+            )
+            return true
+          }
+        }
+      }
+
+      // 2. Se não encontrou comentário prévio, cria um novo
+      const createRes = await fetch(listUrl, {
         method: 'POST',
-        headers: {
-          Authorization: `Bearer ${env.GITHUB_TOKEN}`,
-          Accept: 'application/vnd.github+json',
-          'Content-Type': 'application/json',
-          'User-Agent': 'sigapro-sre-agent-gatekeeper',
-        },
+        headers,
         body: JSON.stringify({ body }),
       })
 
-      if (!res.ok) {
-        const errorText = await res.text()
-        console.warn(`[PRAudit] Failed to post GitHub comment (${res.status}): ${errorText}`)
+      if (!createRes.ok) {
+        const errorText = await createRes.text()
+        console.warn(`[PRAudit] Failed to post GitHub comment (${createRes.status}): ${errorText}`)
         return false
       }
 
