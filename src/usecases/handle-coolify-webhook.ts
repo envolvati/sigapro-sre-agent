@@ -92,6 +92,16 @@ export class HandleCoolifyWebhookUseCase {
     const commit = dto.commit ? dto.commit.slice(0, 7) : undefined
     const author = dto.commit_author || this.extractAuthor(dto.commit_message)
 
+    // Deduplicação inteligente por aplicação + commit + evento (evita triggers duplos GitHub + manual)
+    const dedupeKey = `${appName}:${commit || dto.deployment_uuid || 'unknown'}:${isSuccess ? 'success' : isFailure ? 'failure' : dto.event}`
+    const lastSeenDedupe = HandleCoolifyWebhookUseCase.processedDeployments.get(dedupeKey)
+    if (lastSeenDedupe && Date.now() - lastSeenDedupe < 5 * 60 * 1000) {
+      console.log(
+        `[CoolifyWebhook] Notificação duplicada para ${appName} (commit ${commit}, evento ${dto.event}) ignorada (enviada há ${(Date.now() - lastSeenDedupe) / 1000}s).`,
+      )
+      return { success: true, message: 'Duplicate deployment notification ignored' }
+    }
+    HandleCoolifyWebhookUseCase.processedDeployments.set(dedupeKey, Date.now())
     if (isFailure) {
       console.log(`[CoolifyWebhook] Processing build failure for ${appName} (${envName})...`)
       const rawLogs = dto.logs || ''
@@ -139,9 +149,6 @@ export class HandleCoolifyWebhookUseCase {
         const firstLine = dto.commit_message.trim().split('\n')[0]
         text += `\n📝 *Mensagem:* \`${firstLine}\`\n`
       }
-      if (dto.deployment_url) {
-        text += `🛠️ *Deploy no Coolify:* [Ver detalhes](${dto.deployment_url})\n`
-      }
       if (cleanLogs) {
         text += `\n⚠️ *Logs Relevantes do Build:*\n\`\`\`log\n${cleanLogs.slice(-1200)}\n\`\`\`\n`
       }
@@ -159,11 +166,20 @@ export class HandleCoolifyWebhookUseCase {
       if (dto.repository && dto.pull_request_number) {
         await this.syncPullRequestPreviewComment(dto)
       }
+      const failButtons: Array<Array<{ text: string; url: string }>> = []
+      const failRow: Array<{ text: string; url: string }> = []
+      if (prInfo.pullNumber && prInfo.prUrl) {
+        failRow.push({ text: `🔀 Abrir PR #${prInfo.pullNumber}`, url: prInfo.prUrl })
+      }
+      if (dto.deployment_url) {
+        failRow.push({ text: '🛠️ Ver no Coolify', url: dto.deployment_url })
+      }
+      if (failRow.length > 0) failButtons.push(failRow)
 
       await this.telegram.sendMessage(text, {
         threadId: env.TELEGRAM_RELEASES_THREAD_ID,
+        buttons: failButtons.length > 0 ? failButtons : undefined,
       })
-
       return { success: true, message: 'Failure triaged and sent to releases topic' }
     }
 
@@ -200,11 +216,24 @@ export class HandleCoolifyWebhookUseCase {
         const url = dto.fqdn.startsWith('http') ? dto.fqdn : `https://${dto.fqdn}`
         text += `🔗 *URL:* [${url}](${url})\n`
       }
+      const successButtons: Array<Array<{ text: string; url: string }>> = []
+      const successRow: Array<{ text: string; url: string }> = []
+      if (dto.fqdn) {
+        const url = dto.fqdn.startsWith('http') ? dto.fqdn : `https://${dto.fqdn}`
+        successRow.push({ text: '🌐 Abrir Aplicação', url })
+      }
+      if (prInfo.pullNumber && prInfo.prUrl) {
+        successRow.push({ text: `🔀 Ver PR #${prInfo.pullNumber}`, url: prInfo.prUrl })
+      }
+      if (dto.deployment_url) {
+        successRow.push({ text: '🛠️ Ver no Coolify', url: dto.deployment_url })
+      }
+      if (successRow.length > 0) successButtons.push(successRow)
 
       await this.telegram.sendMessage(text, {
         threadId: env.TELEGRAM_RELEASES_THREAD_ID,
+        buttons: successButtons.length > 0 ? successButtons : undefined,
       })
-
       return { success: true, message: 'Success recorded and sent to releases topic' }
     }
 

@@ -56,6 +56,18 @@ export function markdownToTelegramHtml(markdown: string): string {
 
   return text
 }
+
+export interface TelegramInlineButton {
+  text: string
+  url: string
+}
+
+export interface SendMessageOptions {
+  threadId?: string | number
+  parseMode?: 'Markdown' | 'HTML'
+  buttons?: TelegramInlineButton[][]
+}
+
 export class TelegramNotifier {
   private readonly botToken: string
   private readonly chatId: string
@@ -73,7 +85,7 @@ export class TelegramNotifier {
 
   async sendMessage(
     text: string,
-    options?: { threadId?: string | number; parseMode?: 'Markdown' | 'HTML' },
+    options?: SendMessageOptions,
   ): Promise<boolean> {
     try {
       const url = `https://api.telegram.org/bot${this.botToken}/sendMessage`
@@ -85,6 +97,13 @@ export class TelegramNotifier {
         chat_id: this.chatId,
         text: payloadText,
         parse_mode: mode,
+      }
+      if (options?.buttons && options.buttons.length > 0) {
+        body.reply_markup = {
+          inline_keyboard: options.buttons.map(row =>
+            row.map(btn => ({ text: btn.text, url: btn.url })),
+          ),
+        }
       }
       if (targetThread) {
         body.message_thread_id =
