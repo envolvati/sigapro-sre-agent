@@ -25,13 +25,32 @@ export interface CoolifyWebhookPayload {
 }
 
 export class HandleCoolifyWebhookUseCase {
+  private static readonly processedDeployments = new Map<string, number>()
+
   constructor(
     private readonly ai = new AIGatewayClient(),
     private readonly telegram = new TelegramNotifier(),
     private readonly deployments = DeploymentsCollector.getInstance(),
   ) {}
-
   async execute(dto: CoolifyWebhookPayload): Promise<{ success: boolean; message: string }> {
+    // Deduplicação contra retries concorrentes do Coolify quando a requisição demora
+    if (dto.deployment_uuid) {
+      const now = Date.now()
+      for (const [uuid, ts] of HandleCoolifyWebhookUseCase.processedDeployments.entries()) {
+        if (now - ts > 15 * 60 * 1000) {
+          HandleCoolifyWebhookUseCase.processedDeployments.delete(uuid)
+        }
+      }
+
+      const lastSeen = HandleCoolifyWebhookUseCase.processedDeployments.get(dto.deployment_uuid)
+      if (lastSeen && now - lastSeen < 10 * 60 * 1000) {
+        console.log(
+          `[CoolifyWebhook] Webhook duplicado detectado para deployment ${dto.deployment_uuid} (recebido há ${(now - lastSeen) / 1000}s). Ignorando para economizar tokens.`,
+        )
+        return { success: true, message: 'Duplicate deployment webhook ignored' }
+      }
+      HandleCoolifyWebhookUseCase.processedDeployments.set(dto.deployment_uuid, now)
+    }
     // Busca detalhes completos na API do Coolify caso deployment_uuid esteja presente
     let durationStr: string | null = null
     if (dto.deployment_uuid && env.COOLIFY_API_TOKEN) {
@@ -105,18 +124,24 @@ export class HandleCoolifyWebhookUseCase {
       }
       this.deployments.recordDeployment(event)
 
+      const prInfo = this.extractPullRequest(dto, appName)
+      if (!dto.repository && prInfo.repo) dto.repository = prInfo.repo
+      if (!dto.pull_request_number && prInfo.pullNumber) dto.pull_request_number = prInfo.pullNumber
+
       let text = `🔴 *[RELEASE] Falha no Deploy / Build*\n\n`
       text += `📦 *Aplicação:* \`${appName}\` (${envName})\n`
       if (author) text += `👤 *Autor:* ${author}\n`
       if (durationStr) text += `⏱️ *Duração:* ${durationStr}\n`
       if (commit) text += `🔖 *Commit:* \`${commit}\`\n`
-      if (dto.commit_message) {
-        text += `\n📝 *Mensagem:* \`${dto.commit_message.trim()}\`\n`
+      if (prInfo.pullNumber && prInfo.prUrl) {
+        text += `🔀 *Pull Request:* [#${prInfo.pullNumber}](${prInfo.prUrl})\n`
+      } else if (dto.commit_message) {
+        const firstLine = dto.commit_message.trim().split('\n')[0]
+        text += `\n📝 *Mensagem:* \`${firstLine}\`\n`
       }
       if (dto.deployment_url) {
         text += `🛠️ *Deploy no Coolify:* [Ver detalhes](${dto.deployment_url})\n`
       }
-
       if (cleanLogs) {
         text += `\n⚠️ *Logs Relevantes do Build:*\n\`\`\`log\n${cleanLogs.slice(-1200)}\n\`\`\`\n`
       }
@@ -156,22 +181,24 @@ export class HandleCoolifyWebhookUseCase {
       }
       this.deployments.recordDeployment(event)
 
+      const prInfo = this.extractPullRequest(dto, appName)
+      if (!dto.repository && prInfo.repo) dto.repository = prInfo.repo
+      if (!dto.pull_request_number && prInfo.pullNumber) dto.pull_request_number = prInfo.pullNumber
+
       let text = `🚀 *[RELEASE] Deploy Concluído com Sucesso!*\n\n`
       text += `📦 *Aplicação:* \`${appName}\` (${envName})\n`
       if (author) text += `👤 *Autor:* ${author}\n`
       if (durationStr) text += `⏱️ *Duração:* ${durationStr}\n`
       if (commit) text += `🔖 *Commit:* \`${commit}\`\n`
-      if (dto.commit_message) {
-        text += `\n📝 *Mensagem:* \`${dto.commit_message.trim()}\`\n`
+      if (prInfo.pullNumber && prInfo.prUrl) {
+        text += `🔀 *Pull Request:* [#${prInfo.pullNumber}](${prInfo.prUrl})\n`
+      } else if (dto.commit_message) {
+        const firstLine = dto.commit_message.trim().split('\n')[0]
+        text += `\n📝 *Mensagem:* \`${firstLine}\`\n`
       }
       if (dto.fqdn) {
         const url = dto.fqdn.startsWith('http') ? dto.fqdn : `https://${dto.fqdn}`
         text += `🔗 *URL:* [${url}](${url})\n`
-      }
-
-      if (dto.repository && dto.pull_request_number) {
-        text += `🔀 *Pull Request:* [#${dto.pull_request_number}](https://github.com/${dto.repository}/pull/${dto.pull_request_number})\n`
-        await this.syncPullRequestPreviewComment(dto)
       }
 
       await this.telegram.sendMessage(text, {
@@ -191,6 +218,37 @@ export class HandleCoolifyWebhookUseCase {
     const authorMatch = commitMessage.match(/author:\s*([^<\n]+)/i)
     if (authorMatch && authorMatch[1]) return authorMatch[1].trim()
     return 'wjunior'
+  }
+  private extractPullRequest(
+    dto: CoolifyWebhookPayload,
+    appName: string,
+  ): { pullNumber?: number; repo: string; prUrl?: string } {
+    let repo = dto.repository
+    if (!repo) {
+      const lower = appName.toLowerCase()
+      if (lower.includes('api')) {
+        repo = 'envolvati/sigapro-api'
+      } else if (lower.includes('payments')) {
+        repo = 'envolvati/envolvati-payments-gateway'
+      } else {
+        repo = 'envolvati/sigapro'
+      }
+    }
+
+    let pullNumber = dto.pull_request_number
+    if (!pullNumber && dto.commit_message) {
+      const prMatch =
+        dto.commit_message.match(/Merge pull request #(\d+)/i) ||
+        dto.commit_message.match(/pull request #(\d+)/i) ||
+        dto.commit_message.match(/\(#(\d+)\)/) ||
+        dto.commit_message.match(/#(\d+)/)
+      if (prMatch && prMatch[1]) {
+        pullNumber = parseInt(prMatch[1], 10)
+      }
+    }
+
+    const prUrl = pullNumber && repo ? `https://github.com/${repo}/pull/${pullNumber}` : undefined
+    return { pullNumber, repo, prUrl }
   }
 
   private async fetchCoolifyDeploymentDetails(deploymentUuid: string): Promise<{

@@ -8,18 +8,21 @@ export function extractCleanBuildLogs(rawLogs: string): string {
   let text = rawLogs.trim()
 
   // 1. Se os logs vierem no formato JSON Array do Coolify: [{"command":..., "output": "..."}]
-  if (text.startsWith('[') && text.endsWith(']')) {
+  const firstBracket = text.indexOf('[')
+  const lastBracket = text.lastIndexOf(']')
+  if (firstBracket !== -1 && lastBracket > firstBracket) {
+    const candidate = text.slice(firstBracket, lastBracket + 1)
     try {
-      const items = JSON.parse(text)
-      if (Array.isArray(items)) {
+      const items = JSON.parse(candidate)
+      if (Array.isArray(items) && items.length > 0) {
         text = items
           .filter((item: unknown): item is { output: string; hidden?: boolean } =>
             Boolean(
               item &&
-              typeof item === 'object' &&
-              'output' in item &&
-              typeof (item as Record<string, unknown>).output === 'string' &&
-              !(item as Record<string, unknown>).hidden,
+                typeof item === 'object' &&
+                'output' in item &&
+                typeof (item as Record<string, unknown>).output === 'string' &&
+                !(item as Record<string, unknown>).hidden,
             ),
           )
           .map(item => item.output.trimEnd())
