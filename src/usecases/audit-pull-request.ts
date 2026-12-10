@@ -63,15 +63,28 @@ export class AuditPullRequestUseCase {
         'Content-Type': 'application/json',
         'User-Agent': 'sigapro-sre-agent-gatekeeper',
       }
+      const MARKER = '<!-- sigapro-sre-agent-gatekeeper -->'
+      const commentBody = body.includes(MARKER) ? body : `${MARKER}\n\n${body}`
 
       // 1. Busca comentários existentes para atualizar ao invés de duplicar
       const listUrl = `https://api.github.com/repos/${repo}/issues/${pullNumber}/comments`
       const listRes = await fetch(listUrl, { headers })
 
       if (listRes.ok) {
-        const comments = (await listRes.json()) as Array<{ id: number; body?: string }>
+        const comments = (await listRes.json()) as Array<{
+          id: number
+          body?: string
+          user?: { login?: string }
+        }>
         const existing = comments.find(
-          c => typeof c.body === 'string' && c.body.includes('🤖 **SigaPro PR Gatekeeper**'),
+          c =>
+            typeof c.body === 'string' &&
+            (c.body.includes(MARKER) ||
+              c.body.includes('Quality Gate') ||
+              c.body.includes('Gatekeeper') ||
+              c.body.includes('SRE Audit') ||
+              c.body.includes('🤖 **SigaPro PR Gatekeeper**') ||
+              c.user?.login === 'wjunior-envolvati'),
         )
 
         if (existing) {
@@ -79,7 +92,7 @@ export class AuditPullRequestUseCase {
           const updateRes = await fetch(updateUrl, {
             method: 'PATCH',
             headers,
-            body: JSON.stringify({ body }),
+            body: JSON.stringify({ body: commentBody }),
           })
 
           if (updateRes.ok) {
@@ -95,9 +108,8 @@ export class AuditPullRequestUseCase {
       const createRes = await fetch(listUrl, {
         method: 'POST',
         headers,
-        body: JSON.stringify({ body }),
+        body: JSON.stringify({ body: commentBody }),
       })
-
       if (!createRes.ok) {
         const errorText = await createRes.text()
         console.warn(`[PRAudit] Failed to post GitHub comment (${createRes.status}): ${errorText}`)
